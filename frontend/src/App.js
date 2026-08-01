@@ -19,7 +19,7 @@ import { TraceLanding, TraceDetail } from "@/pages/Trace";
 import { Login, Register, ForgotPassword } from "@/pages/Auth";
 import Account from "@/pages/Account";
 import Search from "@/pages/Search";
-import { OurStory, Sustainability, Contact, FAQ, StaticPage, NotFound } from "@/pages/Static";
+import { OurStory, Sustainability, Vision, Contact, FAQ, StaticPage, NotFound } from "@/pages/Static";
 import AdminApp from "@/pages/admin/AdminApp";
 
 function App() {
@@ -53,6 +53,7 @@ function App() {
 
                             <Route path="our-story" element={<OurStory />} />
                             <Route path="sustainability" element={<Sustainability />} />
+                            <Route path="vision" element={<Vision />} />
                             <Route path="contact" element={<Contact />} />
                             <Route path="faq" element={<FAQ />} />
                             <Route path="privacy" element={<StaticPage title="Privacy Policy" />} />

@@ -41,6 +41,9 @@ COLLECTIONS = {
     "field-stories": "field_stories",
     "coupons": "coupons",
     "settings": "site_settings",
+    "lab-reports": "lab_reports",
+    "certifications": "certifications",
+    "reviews": "reviews",
 }
 
 

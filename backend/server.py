@@ -104,6 +104,15 @@ def from_paise(paise: int) -> float:
     return round(paise / 100.0, 2)
 
 
+async def _free_shipping_threshold_paise() -> int:
+    """Read free-shipping threshold (rupees) from site_settings; fallback ₹1000."""
+    row = await db.site_settings.find_one({"key": "free_shipping_threshold"})
+    try:
+        return to_paise(float(row["value"])) if row and row.get("value") is not None else 100000
+    except Exception:
+        return 100000
+
+
 # =====================================================================
 # AUTH
 # =====================================================================
@@ -481,6 +490,9 @@ def _validate_and_price_items_paise(product_docs: List[dict], items: List[dict])
         prod = next((p for p in product_docs if str(p["_id"]) == pid), None)
         if not prod:
             raise HTTPException(400, f"Product not found: {pid}")
+        # Server-authoritative purchasability: coming-soon / non-purchasable items cannot be ordered.
+        if prod.get("is_purchasable") is False or prod.get("availability") == "coming_soon":
+            raise HTTPException(400, f"{prod.get('name')} is not available for purchase yet")
         variant = next((v for v in prod.get("variants", []) if v.get("id") == vid and v.get("is_active", True)), None)
         if not variant:
             raise HTTPException(400, f"Variant not found for {prod.get('name')}")
@@ -531,7 +543,8 @@ async def price_cart(payload: Dict[str, Any] = Body(...)):
         coupon = await _validate_coupon(coupon_code, subtotal_p, product_slugs=product_slugs)
         discount_p = _coupon_discount_paise(coupon, subtotal_p)
         coupon_out = coupon["code"]
-    shipping_p = 0 if subtotal_p == 0 or (subtotal_p - discount_p) >= 99900 else 6000
+    threshold_p = await _free_shipping_threshold_paise()
+    shipping_p = 0 if subtotal_p == 0 or (subtotal_p - discount_p) >= threshold_p else 6000
     total_p = subtotal_p - discount_p + shipping_p
     return {
         "items": out_items,
@@ -540,6 +553,7 @@ async def price_cart(payload: Dict[str, Any] = Body(...)):
         "shipping_fee": from_paise(shipping_p),
         "total": from_paise(total_p),
         "coupon_code": coupon_out,
+        "free_shipping_threshold": from_paise(threshold_p),
     }
 
 
@@ -613,7 +627,8 @@ async def checkout(data: CheckoutInput, request: Request, user: Optional[dict] =
                                              email=email_for_coupon, product_slugs=product_slugs)
         discount_p = _coupon_discount_paise(coupon_doc, subtotal_p)
 
-    shipping_p = 0 if (subtotal_p - discount_p) >= 99900 else 6000
+    threshold_p = await _free_shipping_threshold_paise()
+    shipping_p = 0 if (subtotal_p - discount_p) >= threshold_p else 6000
     total_p = subtotal_p - discount_p + shipping_p
 
     order_no = _make_order_number()

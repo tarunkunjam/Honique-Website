@@ -62,7 +62,8 @@ export default function ProductDetail() {
 
     const img = p.images?.[imgIdx]?.url || p.images?.[0]?.url;
     const stock = variant?.stock ?? 0;
-    const inStock = stock > 0;
+    const comingSoon = p.availability === "coming_soon" || p.is_purchasable === false;
+    const inStock = !comingSoon && stock > 0;
 
     const addToCart = () => {
         if (!variant) return;
@@ -99,11 +100,16 @@ export default function ProductDetail() {
                 <div className="md:col-span-6">
                     <div className="eyebrow">{p.honey_type ? `${p.honey_type} honey` : "Honey"}</div>
                     <h1 data-testid="product-title" className="mt-2 font-display text-4xl md:text-5xl leading-[1.05] text-brand-bark">{p.name}</h1>
+                    {comingSoon && (
+                        <div data-testid="coming-soon-badge" className="mt-4 inline-block rounded-full bg-brand-amber/15 border border-brand-amber/40 text-brand-amber-dark text-xs uppercase tracking-[0.22em] font-semibold px-3 py-1">
+                            Coming soon
+                        </div>
+                    )}
                     {p.short_description && <p className="mt-4 text-brand-bark-2 leading-relaxed">{p.short_description}</p>}
 
                     <div className="mt-8 hairline pt-6">
-                        <div className="eyebrow mb-3">Select weight</div>
-                        <div className="flex flex-wrap gap-2" data-testid="variant-picker" role="radiogroup" aria-label="Select weight">
+                        {!comingSoon && <div className="eyebrow mb-3">Select weight</div>}
+                        <div className={`flex flex-wrap gap-2 ${comingSoon ? "hidden" : ""}`} data-testid="variant-picker" role="radiogroup" aria-label="Select weight">
                             {(p.variants || []).filter(v => v.is_active !== false).map((v) => (
                                 <button
                                     key={v.id}
@@ -121,30 +127,45 @@ export default function ProductDetail() {
                                 </button>
                             ))}
                         </div>
-                        <div className="mt-6 flex items-baseline gap-3">
-                            <div className="font-mono text-3xl text-brand-bark" data-testid="product-price">{variant ? money(variant.price) : "—"}</div>
-                            {variant?.mrp && variant.mrp > variant.price && (
-                                <div className="text-sm text-brand-bark-2 line-through">{money(variant.mrp)}</div>
-                            )}
-                        </div>
-                        <div className="mt-2 text-sm">
-                            {variant && (inStock ? (
-                                <span className="text-brand-moss">In stock ({stock} available)</span>
-                            ) : (
-                                <span className="text-red-700">Out of stock</span>
-                            ))}
-                        </div>
+                        {!comingSoon && (
+                            <>
+                                <div className="mt-6 flex items-baseline gap-3">
+                                    <div className="font-mono text-3xl text-brand-bark" data-testid="product-price">{variant ? money(variant.price) : "—"}</div>
+                                    {variant?.mrp && variant.mrp > variant.price && (
+                                        <div className="text-sm text-brand-bark-2 line-through">{money(variant.mrp)}</div>
+                                    )}
+                                </div>
+                                <div className="mt-2 text-sm">
+                                    {variant && (inStock ? (
+                                        <span className="text-brand-moss">In stock ({stock} available)</span>
+                                    ) : (
+                                        <span className="text-red-700">Out of stock</span>
+                                    ))}
+                                </div>
+                            </>
+                        )}
                     </div>
 
-                    <div className="mt-6 flex flex-wrap items-center gap-3">
-                        <div className="inline-flex items-center border border-brand-border rounded-md overflow-hidden">
-                            <button data-testid="qty-dec" aria-label="Decrease quantity" onClick={() => setQty(q => Math.max(1, q - 1))} className="w-10 h-11 text-brand-bark hover:bg-brand-sand">−</button>
-                            <div data-testid="qty-value" aria-live="polite" className="w-12 text-center font-mono">{qty}</div>
-                            <button data-testid="qty-inc" aria-label="Increase quantity" onClick={() => setQty(q => Math.min(stock || 99, q + 1))} className="w-10 h-11 text-brand-bark hover:bg-brand-sand">+</button>
+                    {comingSoon ? (
+                        <div className="mt-6 rounded-md border border-brand-amber/50 bg-brand-amber/10 p-5">
+                            <div className="eyebrow text-brand-amber-dark">Coming soon</div>
+                            <p className="mt-2 text-sm text-brand-bark-2">
+                                {p.name} is planned as a future Honique Farms product. Details specific to Honique Farms will be added when verified.
+                                In the meantime, browse our current honey collection.
+                            </p>
+                            <Link to="/shop" className="btn-outline mt-4">See available honey</Link>
                         </div>
-                        <button data-testid="add-to-cart-btn" disabled={!inStock} onClick={addToCart} className="btn-primary disabled:opacity-50 disabled:cursor-not-allowed">Add to Cart</button>
-                        <button data-testid="buy-now-btn" disabled={!inStock} onClick={buyNow} className="btn-amber disabled:opacity-50 disabled:cursor-not-allowed">Buy Now</button>
-                    </div>
+                    ) : (
+                        <div className="mt-6 flex flex-wrap items-center gap-3">
+                            <div className="inline-flex items-center border border-brand-border rounded-md overflow-hidden">
+                                <button data-testid="qty-dec" aria-label="Decrease quantity" onClick={() => setQty(q => Math.max(1, q - 1))} className="w-10 h-11 text-brand-bark hover:bg-brand-sand">−</button>
+                                <div data-testid="qty-value" aria-live="polite" className="w-12 text-center font-mono">{qty}</div>
+                                <button data-testid="qty-inc" aria-label="Increase quantity" onClick={() => setQty(q => Math.min(stock || 99, q + 1))} className="w-10 h-11 text-brand-bark hover:bg-brand-sand">+</button>
+                            </div>
+                            <button data-testid="add-to-cart-btn" disabled={!inStock} onClick={addToCart} className="btn-primary disabled:opacity-50 disabled:cursor-not-allowed">Add to Cart</button>
+                            <button data-testid="buy-now-btn" disabled={!inStock} onClick={buyNow} className="btn-amber disabled:opacity-50 disabled:cursor-not-allowed">Buy Now</button>
+                        </div>
+                    )}
 
                     <ul className="mt-8 space-y-2 text-sm text-brand-bark-2">
                         <li className="flex items-center gap-2"><ShieldCheck className="h-4 w-4 text-brand-moss" /> Secure checkout — pricing verified server-side</li>

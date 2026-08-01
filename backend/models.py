@@ -208,8 +208,40 @@ class Product(BaseDocument):
     seo: Optional[SEO] = None
     # Status / lifecycle
     status: str = "active"  # draft | active | archived
+    availability: str = "available"  # available | coming_soon | seasonal | out_of_stock
+    is_purchasable: bool = True
     featured: bool = False
     display_order: int = 0
+
+
+class LabReport(BaseDocument):
+    title: str
+    product_slug: Optional[str] = None
+    batch_code: Optional[str] = None
+    lab_name: Optional[str] = None
+    report_number: Optional[str] = None
+    sample_date: Optional[str] = None
+    report_date: Optional[str] = None
+    test_type: Optional[str] = None
+    parameters: Optional[str] = None
+    results: Optional[str] = None
+    notes: Optional[str] = None
+    document_url: Optional[str] = None
+    verification_status: str = "pending"  # pending | verified | rejected
+    is_public: bool = False
+
+
+class Certification(BaseDocument):
+    name: str
+    kind: Optional[str] = None  # certification | registration | training
+    issuing_body: Optional[str] = None
+    number: Optional[str] = None
+    issue_date: Optional[str] = None
+    expiry_date: Optional[str] = None
+    document_url: Optional[str] = None
+    verification_status: str = "pending"  # pending | verified | rejected | expired
+    is_public: bool = False
+    notes: Optional[str] = None
 
 
 # ---------- BATCHES / TRACE ----------
