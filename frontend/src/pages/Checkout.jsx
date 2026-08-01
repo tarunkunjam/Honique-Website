@@ -1,10 +1,16 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import { api, formatApiError, money } from "@/lib/api";
 import { useCart } from "@/context/CartContext";
 import { toast } from "sonner";
 import { AlertTriangle } from "lucide-react";
 import { usePageMeta } from "@/hooks/usePageMeta";
+
+// One idempotency key per Checkout page load. Retries of the same submit share it,
+// so backend never creates a duplicate order for the same click/refresh cycle.
+function makeIdempotencyKey() {
+    return "ck_" + Math.random().toString(36).slice(2) + Date.now().toString(36);
+}
 
 export default function Checkout() {
     usePageMeta({ title: "Checkout", noindex: true });
@@ -16,6 +22,7 @@ export default function Checkout() {
     });
     const [placing, setPlacing] = useState(false);
     const [err, setErr] = useState(null);
+    const idempotencyKey = useMemo(makeIdempotencyKey, []);
 
     if (items.length === 0) {
         return (
@@ -28,6 +35,7 @@ export default function Checkout() {
 
     const submit = async (e) => {
         e.preventDefault();
+        if (placing) return; // extra guard against double-click race
         setErr(null);
         setPlacing(true);
         try {
@@ -35,6 +43,7 @@ export default function Checkout() {
                 items: items.map(i => ({ product_id: i.product_id, variant_id: i.variant_id, quantity: i.quantity })),
                 shipping_address: form,
                 coupon_code: couponCode || null,
+                idempotency_key: idempotencyKey,
             });
             clear();
             toast.success("Order placed");
@@ -88,7 +97,7 @@ export default function Checkout() {
                 <div className="mt-10 border border-brand-border rounded-md p-5 bg-white">
                     <div className="eyebrow">Payment</div>
                     <div className="mt-3 flex items-start gap-3">
-                        <div className="mt-1 h-4 w-4 rounded-full border-2 border-brand-moss bg-brand-moss" />
+                        <div className="mt-1 h-4 w-4 rounded-full border-2 border-brand-moss bg-brand-moss" aria-hidden="true" />
                         <div>
                             <div className="text-brand-bark font-medium">Pay on Delivery / Payment Pending <span className="text-[10px] uppercase tracking-[0.2em] text-brand-amber ml-1">(dev)</span></div>
                             <div className="text-xs text-brand-bark-2 mt-1">The real payment gateway will be added later. Your order is placed as <span className="font-mono">Payment Pending</span> for now.</div>
@@ -97,7 +106,7 @@ export default function Checkout() {
                 </div>
 
                 {err && (
-                    <div className="mt-6 flex gap-3 items-start bg-red-50 border border-red-200 rounded-md p-4">
+                    <div role="alert" className="mt-6 flex gap-3 items-start bg-red-50 border border-red-200 rounded-md p-4">
                         <AlertTriangle className="h-5 w-5 text-red-700 mt-0.5" />
                         <div className="text-sm text-red-800">{err}</div>
                     </div>

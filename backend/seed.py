@@ -1,6 +1,15 @@
-"""Seed demo content for Honique Farms. All content is placeholder/demo and admin-editable."""
+"""Seed demo content for Honique Farms.
+
+All records inserted here are demo/placeholder content and are flagged
+`is_demo: True` so they cannot be mistaken for verified Honique Farms
+information. Existing seeded rows without the flag are backfilled on startup
+so the CMS/admin can filter them reliably.
+
+Seeding is idempotent: repeated startup does NOT create duplicates.
+Skipped entirely when `SKIP_SEED=1` (recommended for production).
+"""
 import os
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from bson import ObjectId
 
 from auth import hash_password, verify_password
@@ -39,15 +48,15 @@ async def seed_admin(db):
 
 
 async def seed_content(db):
-    """Idempotent seed. All content is demo/placeholder — editable via Admin."""
+    """Idempotent seed. Every inserted record is tagged is_demo=True."""
 
     # Categories
     if await db.categories.count_documents({}) == 0:
         await db.categories.insert_many([
-            {"name": "Honey", "slug": "honey", "display_order": 1, "is_active": True,
+            {"name": "Honey", "slug": "honey", "display_order": 1, "is_active": True, "is_demo": True,
              "description": "Wild forest and apiary honeys.", "image": DEMO_PRODUCT_IMG,
              "created_at": _now(), "updated_at": _now()},
-            {"name": "Farm Products", "slug": "farm-products", "display_order": 2, "is_active": True,
+            {"name": "Farm Products", "slug": "farm-products", "display_order": 2, "is_active": True, "is_demo": True,
              "description": "Future farm products.", "created_at": _now(), "updated_at": _now()},
         ])
 
@@ -73,6 +82,7 @@ async def seed_content(db):
          "related_product_slugs": ["wild-forest-honey"], "status": "published"},
     ]
     for f in flora_seed:
+        f["is_demo"] = True
         f["created_at"] = _now(); f["updated_at"] = _now()
         await db.flora.update_one({"slug": f["slug"]}, {"$setOnInsert": f}, upsert=True)
 
@@ -101,12 +111,13 @@ async def seed_content(db):
          "managed_vs_wild": "Wild, open-nesting only.", "images": [DEMO_BEE_MACRO], "status": "published"},
     ]
     for b in bees_seed:
+        b["is_demo"] = True
         b["created_at"] = _now(); b["updated_at"] = _now()
         await db.bee_species.update_one({"slug": b["slug"]}, {"$setOnInsert": b}, upsert=True)
 
     # Products
     products_seed = [
-        {"name": "Wild Forest Honey", "slug": "wild-forest-honey", "honey_type": "wild",
+        {"name": "Wild Forest Honey", "slug": "wild-forest-honey", "honey_type": "wild", "source_type": "wild",
          "short_description": "Multi-flora wild honey from forest ecosystems.",
          "description": "[DEMO] Placeholder description. Update this via Admin with verified Honique Farms details.",
          "primary_floral_source_slug": "wild-forest",
@@ -116,7 +127,7 @@ async def seed_content(db):
          "storage_instructions": "Store in a cool, dry place. Avoid direct sunlight.",
          "featured": True, "display_order": 1,
          "images": [{"url": DEMO_PRODUCT_IMG, "alt": "Wild Forest Honey jar"}]},
-        {"name": "Tulasi Honey", "slug": "tulasi-honey", "honey_type": "monofloral",
+        {"name": "Tulasi Honey", "slug": "tulasi-honey", "honey_type": "monofloral", "source_type": "apiary",
          "short_description": "Predominantly sourced from Tulasi blossoms.",
          "description": "[DEMO] Placeholder description.",
          "primary_floral_source_slug": "tulasi",
@@ -124,7 +135,7 @@ async def seed_content(db):
          "bee_species_slugs": ["apis-cerana", "apis-mellifera"],
          "featured": True, "display_order": 2,
          "images": [{"url": DEMO_HONEYCOMB, "alt": "Tulasi Honey"}]},
-        {"name": "Mahua Honey", "slug": "mahua-honey", "honey_type": "monofloral",
+        {"name": "Mahua Honey", "slug": "mahua-honey", "honey_type": "monofloral", "source_type": "apiary",
          "short_description": "Predominantly sourced from Mahua flowering.",
          "description": "[DEMO] Placeholder description.",
          "primary_floral_source_slug": "mahua",
@@ -132,7 +143,7 @@ async def seed_content(db):
          "bee_species_slugs": ["apis-cerana"],
          "display_order": 3,
          "images": [{"url": DEMO_PRODUCT_IMG, "alt": "Mahua Honey"}]},
-        {"name": "Karanj Honey", "slug": "karanj-honey", "honey_type": "monofloral",
+        {"name": "Karanj Honey", "slug": "karanj-honey", "honey_type": "monofloral", "source_type": "apiary",
          "short_description": "Sourced predominantly from Karanj blooms.",
          "description": "[DEMO] Placeholder description.",
          "primary_floral_source_slug": "karanj",
@@ -140,7 +151,7 @@ async def seed_content(db):
          "bee_species_slugs": ["apis-cerana"],
          "display_order": 4,
          "images": [{"url": DEMO_HONEYCOMB, "alt": "Karanj Honey"}]},
-        {"name": "Multifloral Honey", "slug": "multifloral-honey", "honey_type": "multifloral",
+        {"name": "Multifloral Honey", "slug": "multifloral-honey", "honey_type": "multifloral", "source_type": "apiary",
          "short_description": "Multiple flowering sources across seasons.",
          "description": "[DEMO] Placeholder description.",
          "primary_floral_source_slug": "multifloral",
@@ -155,6 +166,7 @@ async def seed_content(db):
             continue
         p["category_slug"] = "honey"
         p["status"] = "active"
+        p["is_demo"] = True
         p["variants"] = [
             {"id": str(ObjectId()), "sku": f"{p['slug'][:3].upper()}-250", "weight_grams": 250,
              "label": "250 g", "mrp": 549, "price": 449, "stock": 25, "low_stock_threshold": 5, "is_active": True},
@@ -183,7 +195,7 @@ async def seed_content(db):
             "story": "[Placeholder batch story. This is demo content editable via Admin.]",
             "media": [DEMO_FOREST, DEMO_APIARY],
             "related_article_slugs": ["how-honey-is-made"],
-            "is_public": True,
+            "is_public": True, "status": "active", "is_demo": True,
             "created_at": _now(), "updated_at": _now(),
         })
 
@@ -221,6 +233,7 @@ async def seed_content(db):
     ]
     for a in articles_seed:
         a.setdefault("author", "Honique Farms")
+        a["is_demo"] = True
         a["created_at"] = _now(); a["updated_at"] = _now()
         await db.articles.update_one({"slug": a["slug"]}, {"$setOnInsert": a}, upsert=True)
 
@@ -238,7 +251,7 @@ async def seed_content(db):
         ]
         docs = []
         for i, (m, f, c) in enumerate(myths):
-            docs.append({"myth": m, "fact": f, "category": c, "display_order": i, "is_active": True,
+            docs.append({"myth": m, "fact": f, "category": c, "display_order": i, "is_active": True, "status": "published", "is_demo": True,
                          "created_at": _now(), "updated_at": _now()})
         await db.myths_facts.insert_many(docs)
 
@@ -256,22 +269,44 @@ async def seed_content(db):
             "body": "[DEMO] Placeholder field journal entry.",
             "cover_image": DEMO_APIARY,
             "media": [DEMO_APIARY, DEMO_FOREST],
-            "status": "published",
+            "status": "published", "is_demo": True,
             "created_at": _now(), "updated_at": _now(),
         })
 
     # Site settings
     if await db.site_settings.count_documents({}) == 0:
-        await db.site_settings.insert_many([
-            {"key": "brand_tagline", "value": "Honey shaped by flowers, forests and bees.",
-             "description": "Homepage hero tagline", "created_at": _now(), "updated_at": _now()},
-            {"key": "philosophy", "value": "Harvest Honey. Preserve the Colony.",
-             "description": "Sustainability line", "created_at": _now(), "updated_at": _now()},
-            {"key": "contact_email", "value": "[Placeholder — update with real Honique Farms contact]",
-             "description": "Public contact email", "created_at": _now(), "updated_at": _now()},
-            {"key": "contact_phone", "value": "[Placeholder]",
-             "description": "Public contact phone", "created_at": _now(), "updated_at": _now()},
-        ])
+        settings_seed = [
+            ("brand_name", "Honique Farms", "Business/brand name"),
+            ("brand_tagline", "Honey shaped by flowers, forests and bees.", "Homepage hero tagline"),
+            ("philosophy", "Harvest Honey. Preserve the Colony.", "Sustainability line"),
+            ("contact_email", "[Placeholder — update with real Honique Farms contact]", "Public contact email"),
+            ("contact_phone", "[Placeholder]", "Public contact phone"),
+            ("whatsapp", "[Placeholder]", "WhatsApp number for customer service"),
+            ("general_location", "[Placeholder region]", "General business location"),
+            ("social_instagram", "", "Instagram profile URL"),
+            ("social_youtube", "", "YouTube channel URL"),
+            ("customer_service_hours", "[Placeholder]", "e.g. Mon–Sat 10:00–18:00 IST"),
+            ("footer_note", "Honey shaped by flowers, forests and bees.", "Footer descriptor"),
+        ]
+        docs = [{"key": k, "value": v, "description": d, "is_demo": True,
+                 "created_at": _now(), "updated_at": _now()} for k, v, d in settings_seed]
+        await db.site_settings.insert_many(docs)
+
+    # Demo coupon (idempotent by unique index on code)
+    await db.coupons.update_one(
+        {"code": "WELCOME10"},
+        {"$setOnInsert": {
+            "code": "WELCOME10", "kind": "percent", "value": 10, "min_order": 500,
+            "max_discount": 200, "is_active": True, "usage_count": 0, "is_demo": True,
+            "created_at": _now(), "updated_at": _now(),
+        }},
+        upsert=True,
+    )
+
+    # Backfill is_demo flag on any older seeded rows that predate this field.
+    for coll in ("categories", "flora", "bee_species", "products", "batches",
+                 "articles", "myths_facts", "field_stories", "site_settings", "coupons"):
+        await db[coll].update_many({"is_demo": {"$exists": False}}, {"$set": {"is_demo": True}})
 
 
 async def create_indexes(db):
@@ -279,12 +314,24 @@ async def create_indexes(db):
     await db.password_reset_tokens.create_index("expires_at", expireAfterSeconds=0)
     await db.login_attempts.create_index("identifier")
     await db.products.create_index("slug", unique=True)
+    await db.products.create_index("status")
+    await db.products.create_index("category_slug")
+    await db.products.create_index("featured")
     await db.categories.create_index("slug", unique=True)
     await db.articles.create_index("slug", unique=True)
+    await db.articles.create_index("status")
+    await db.articles.create_index("category_slug")
     await db.flora.create_index("slug", unique=True)
     await db.bee_species.create_index("slug", unique=True)
     await db.batches.create_index("batch_code", unique=True)
+    await db.batches.create_index("product_slug")
     await db.orders.create_index("order_number", unique=True)
+    await db.orders.create_index("user_id")
+    await db.orders.create_index("guest_email")
+    # Sparse unique on idempotency_key so many orders without a key don't collide.
+    await db.orders.create_index("idempotency_key", unique=True, sparse=True)
     await db.coupons.create_index("code", unique=True)
     await db.site_settings.create_index("key", unique=True)
     await db.field_stories.create_index("slug", unique=True)
+    await db.admin_audit.create_index("created_at")
+    await db.admin_audit.create_index("entity_type")

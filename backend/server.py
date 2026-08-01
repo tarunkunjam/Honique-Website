@@ -1,5 +1,13 @@
 """Honique Farms — FastAPI backend.
+
 SHOP • LEARN • TRACE. Mongo + JWT auth + admin CRUD + order/checkout scaffolding.
+Hardened Feb 2026 pass:
+- Checkout idempotency via `idempotency_key`
+- Full coupon enforcement (schedule, usage limit, per-email, applicable products)
+- Integer paise for money math (safe against float drift)
+- Guest order privacy trimming (public tracking exposes only what's needed)
+- Public sitemap.xml
+- Admin published/draft filtering; is_demo flag preserved
 """
 from dotenv import load_dotenv
 from pathlib import Path
@@ -15,6 +23,7 @@ from typing import Any, Dict, List, Optional
 
 from bson import ObjectId
 from fastapi import APIRouter, Body, Depends, FastAPI, HTTPException, Query, Request, Response
+from fastapi.responses import PlainTextResponse
 from motor.motor_asyncio import AsyncIOMotorClient
 from pydantic import BaseModel, EmailStr
 from slowapi import Limiter, _rate_limit_exceeded_handler
@@ -85,6 +94,16 @@ def _clean_list(docs):
     return [_clean(d) for d in docs]
 
 
+# ---------- Money helpers (integer paise) ----------
+def to_paise(rupees) -> int:
+    """Convert a rupee amount (float/int/str) to integer paise safely."""
+    return int(round(float(rupees) * 100))
+
+
+def from_paise(paise: int) -> float:
+    return round(paise / 100.0, 2)
+
+
 # =====================================================================
 # AUTH
 # =====================================================================
@@ -147,7 +166,6 @@ async def register(request: Request, response: Response, data: RegisterInput):
 @limiter.limit("20/minute")
 async def login(request: Request, response: Response, data: LoginInput):
     email = data.email.lower()
-    # Key lockout on email only so it works reliably behind ingress/proxies.
     ident = f"email:{email}"
     await _check_lockout(ident)
     user = await db.users.find_one({"email": email})
@@ -267,10 +285,10 @@ async def search(q: str = Query(..., min_length=1)):
         {"status": "active", "$or": [{"name": regex}, {"short_description": regex}, {"honey_type": regex}]}
     ).limit(10).to_list(10)
     articles = await db.articles.find(
-        {"status": "published", "$or": [{"title": regex}, {"excerpt": regex}]}
+        {"status": "published", "$or": [{"title": regex}, {"excerpt": regex}, {"body": regex}]}
     ).limit(10).to_list(10)
-    flora = await db.flora.find({"$or": [{"common_name": regex}, {"scientific_name": regex}]}).limit(10).to_list(10)
-    bees = await db.bee_species.find({"$or": [{"common_name": regex}, {"scientific_name": regex}]}).limit(10).to_list(10)
+    flora = await db.flora.find({"status": "published", "$or": [{"common_name": regex}, {"scientific_name": regex}]}).limit(10).to_list(10)
+    bees = await db.bee_species.find({"status": "published", "$or": [{"common_name": regex}, {"scientific_name": regex}]}).limit(10).to_list(10)
     return {
         "products": _clean_list(products),
         "articles": _clean_list(articles),
@@ -326,7 +344,7 @@ async def list_flora():
 
 @api.get("/learn/flora/{slug}")
 async def get_flora(slug: str):
-    doc = await db.flora.find_one({"slug": slug})
+    doc = await db.flora.find_one({"slug": slug, "status": "published"})
     if not doc:
         raise HTTPException(404, "Flora not found")
     return _clean(doc)
@@ -340,7 +358,7 @@ async def list_bees():
 
 @api.get("/learn/bees/{slug}")
 async def get_bee(slug: str):
-    doc = await db.bee_species.find_one({"slug": slug})
+    doc = await db.bee_species.find_one({"slug": slug, "status": "published"})
     if not doc:
         raise HTTPException(404, "Bee species not found")
     return _clean(doc)
@@ -360,7 +378,7 @@ async def list_field_stories():
 
 @api.get("/learn/field-stories/{slug}")
 async def get_field_story(slug: str):
-    doc = await db.field_stories.find_one({"slug": slug})
+    doc = await db.field_stories.find_one({"slug": slug, "status": "published"})
     if not doc:
         raise HTTPException(404, "Story not found")
     return _clean(doc)
@@ -371,12 +389,12 @@ async def get_field_story(slug: str):
 # =====================================================================
 @api.get("/trace/{batch_code}")
 async def trace(batch_code: str):
-    batch = await db.batches.find_one({"batch_code": batch_code.upper(), "is_public": True})
-    if not batch:
-        batch = await db.batches.find_one({"batch_code": batch_code, "is_public": True})
+    q = {"is_public": True, "status": {"$ne": "archived"}}
+    batch = await db.batches.find_one({**q, "batch_code": batch_code.upper()}) \
+        or await db.batches.find_one({**q, "batch_code": batch_code})
     if not batch:
         raise HTTPException(404, "Batch not found")
-    product = await db.products.find_one({"slug": batch.get("product_slug")}) if batch.get("product_slug") else None
+    product = await db.products.find_one({"slug": batch.get("product_slug"), "status": "active"}) if batch.get("product_slug") else None
     flora = await db.flora.find_one({"slug": batch.get("floral_source_slug")}) if batch.get("floral_source_slug") else None
     bee = await db.bee_species.find_one({"slug": batch.get("bee_species_slug")}) if batch.get("bee_species_slug") else None
     related_articles = []
@@ -394,12 +412,66 @@ async def trace(batch_code: str):
 
 
 # =====================================================================
+# COUPON VALIDATION (public)
+# =====================================================================
+async def _validate_coupon(code: str, subtotal_paise: int, email: Optional[str] = None,
+                            product_slugs: Optional[List[str]] = None) -> dict:
+    """Return the coupon doc if the code is valid for the current context, else raise 400."""
+    coupon = await db.coupons.find_one({"code": code.upper()})
+    if not coupon:
+        raise HTTPException(400, "Invalid coupon code")
+    if not coupon.get("is_active", True):
+        raise HTTPException(400, "Coupon is not active")
+    now = datetime.now(timezone.utc)
+    for k in ("starts_at", "expires_at"):
+        raw = coupon.get(k)
+        if not raw:
+            continue
+        try:
+            dt = datetime.fromisoformat(raw)
+        except Exception:
+            continue
+        if k == "starts_at" and dt > now:
+            raise HTTPException(400, "Coupon not yet active")
+        if k == "expires_at" and dt < now:
+            raise HTTPException(400, "Coupon has expired")
+    if subtotal_paise < to_paise(coupon.get("min_order", 0)):
+        raise HTTPException(400, "Order does not meet coupon minimum")
+    if coupon.get("usage_limit") is not None and coupon.get("usage_count", 0) >= int(coupon["usage_limit"]):
+        raise HTTPException(400, "Coupon usage limit reached")
+    if email and coupon.get("per_email_limit") is not None:
+        used = await db.orders.count_documents({
+            "coupon_code": coupon["code"],
+            "$or": [{"guest_email": email.lower()}, {"shipping_address.email": email.lower()}],
+        })
+        if used >= int(coupon["per_email_limit"]):
+            raise HTTPException(400, "Coupon already used")
+    applicable = coupon.get("applicable_product_slugs") or []
+    if applicable and product_slugs:
+        if not any(s in applicable for s in product_slugs):
+            raise HTTPException(400, "Coupon not applicable to items in cart")
+    return coupon
+
+
+def _coupon_discount_paise(coupon: dict, subtotal_paise: int) -> int:
+    if coupon["kind"] == "percent":
+        disc = subtotal_paise * float(coupon["value"]) / 100.0
+    else:
+        disc = to_paise(coupon["value"])
+    disc = int(round(disc))
+    if coupon.get("max_discount"):
+        disc = min(disc, to_paise(coupon["max_discount"]))
+    return max(0, min(disc, subtotal_paise))
+
+
+# =====================================================================
 # ORDERS / CHECKOUT (guest supported)
 # =====================================================================
 
-def _validate_and_price_items(product_docs: List[dict], items: List[dict]):
+def _validate_and_price_items_paise(product_docs: List[dict], items: List[dict]):
+    """Returns (line_items, subtotal_paise). Server-authoritative pricing in paise."""
     out_items = []
-    subtotal = 0.0
+    subtotal_p = 0
     for i in items:
         pid = i.get("product_id")
         vid = i.get("variant_id")
@@ -415,12 +487,13 @@ def _validate_and_price_items(product_docs: List[dict], items: List[dict]):
         stock = int(variant.get("stock", 0))
         if stock < qty:
             raise HTTPException(400, f"Insufficient stock for {prod.get('name')} {variant.get('label')}")
-        price = float(variant["price"])
-        line_total = round(price * qty, 2)
-        subtotal += line_total
+        price_p = to_paise(variant["price"])
+        line_p = price_p * qty
+        subtotal_p += line_p
         image = None
         if prod.get("images"):
-            image = prod["images"][0].get("url")
+            first = prod["images"][0]
+            image = first.get("url") if isinstance(first, dict) else first
         out_items.append({
             "product_id": str(prod["_id"]),
             "product_slug": prod["slug"],
@@ -428,29 +501,12 @@ def _validate_and_price_items(product_docs: List[dict], items: List[dict]):
             "variant_id": vid,
             "variant_label": variant["label"],
             "sku": variant["sku"],
-            "unit_price": price,
+            "unit_price": from_paise(price_p),
             "quantity": qty,
-            "line_total": line_total,
+            "line_total": from_paise(line_p),
             "image": image,
         })
-    return out_items, round(subtotal, 2)
-
-
-async def _apply_coupon(code: str, subtotal: float) -> float:
-    if not code:
-        return 0.0
-    coupon = await db.coupons.find_one({"code": code.upper(), "is_active": True})
-    if not coupon:
-        raise HTTPException(400, "Invalid coupon code")
-    if subtotal < float(coupon.get("min_order", 0)):
-        raise HTTPException(400, "Order does not meet coupon minimum")
-    if coupon["kind"] == "percent":
-        disc = subtotal * float(coupon["value"]) / 100.0
-    else:
-        disc = float(coupon["value"])
-    if coupon.get("max_discount"):
-        disc = min(disc, float(coupon["max_discount"]))
-    return round(min(disc, subtotal), 2)
+    return out_items, subtotal_p
 
 
 @api.post("/cart/price")
@@ -467,17 +523,23 @@ async def price_cart(payload: Dict[str, Any] = Body(...)):
         except Exception:
             raise HTTPException(400, "Invalid product id")
     prods = await db.products.find({"_id": {"$in": obj_ids}, "status": "active"}).to_list(100)
-    out_items, subtotal = _validate_and_price_items(prods, items)
-    discount = await _apply_coupon(coupon_code, subtotal) if coupon_code else 0.0
-    shipping_fee = 0.0 if subtotal >= 999 else (0.0 if subtotal == 0 else 60.0)
-    total = round(subtotal - discount + shipping_fee, 2)
+    out_items, subtotal_p = _validate_and_price_items_paise(prods, items)
+    discount_p = 0
+    coupon_out = None
+    if coupon_code:
+        product_slugs = [it["product_slug"] for it in out_items]
+        coupon = await _validate_coupon(coupon_code, subtotal_p, product_slugs=product_slugs)
+        discount_p = _coupon_discount_paise(coupon, subtotal_p)
+        coupon_out = coupon["code"]
+    shipping_p = 0 if subtotal_p == 0 or (subtotal_p - discount_p) >= 99900 else 6000
+    total_p = subtotal_p - discount_p + shipping_p
     return {
         "items": out_items,
-        "subtotal": subtotal,
-        "discount": discount,
-        "shipping_fee": shipping_fee,
-        "total": total,
-        "coupon_code": coupon_code.upper() if coupon_code else None,
+        "subtotal": from_paise(subtotal_p),
+        "discount": from_paise(discount_p),
+        "shipping_fee": from_paise(shipping_p),
+        "total": from_paise(total_p),
+        "coupon_code": coupon_out,
     }
 
 
@@ -485,10 +547,53 @@ def _make_order_number():
     return "HF" + datetime.now(timezone.utc).strftime("%y%m%d") + secrets.token_hex(3).upper()
 
 
+def _public_order_view(doc: dict) -> dict:
+    """Return a privacy-trimmed order dict suitable for public tracking."""
+    if not doc:
+        return doc
+    addr = doc.get("shipping_address") or {}
+    masked = {
+        "full_name": addr.get("full_name"),
+        "city": addr.get("city"),
+        "state": addr.get("state"),
+        "country": addr.get("country"),
+    }
+    postal = addr.get("postal_code") or ""
+    if postal:
+        masked["postal_code"] = ("*" * max(0, len(postal) - 2)) + postal[-2:]
+    items = []
+    for it in doc.get("items", []):
+        items.append({k: it.get(k) for k in
+                      ("product_slug", "product_name", "variant_label", "quantity",
+                       "unit_price", "line_total", "image")})
+    return {
+        "order_number": doc.get("order_number"),
+        "status": doc.get("status"),
+        "payment_status": doc.get("payment_status"),
+        "subtotal": doc.get("subtotal"),
+        "shipping_fee": doc.get("shipping_fee"),
+        "discount": doc.get("discount"),
+        "tax": doc.get("tax", 0.0),
+        "total": doc.get("total"),
+        "coupon_code": doc.get("coupon_code"),
+        "created_at": doc.get("created_at"),
+        "updated_at": doc.get("updated_at"),
+        "items": items,
+        "shipping_address": masked,
+    }
+
+
 @api.post("/checkout")
 async def checkout(data: CheckoutInput, request: Request, user: Optional[dict] = Depends(get_current_user_optional)):
     if not data.items:
         raise HTTPException(400, "Cart is empty")
+
+    # Idempotency: if the same key was used, return the previously created order.
+    if data.idempotency_key:
+        prior = await db.orders.find_one({"idempotency_key": data.idempotency_key})
+        if prior:
+            return _clean(prior)
+
     pids = list({i.get("product_id") for i in data.items if i.get("product_id")})
     obj_ids = []
     for p in pids:
@@ -497,10 +602,19 @@ async def checkout(data: CheckoutInput, request: Request, user: Optional[dict] =
         except Exception:
             raise HTTPException(400, "Invalid product id")
     prods = await db.products.find({"_id": {"$in": obj_ids}, "status": "active"}).to_list(100)
-    out_items, subtotal = _validate_and_price_items(prods, data.items)
-    discount = await _apply_coupon(data.coupon_code, subtotal) if data.coupon_code else 0.0
-    shipping_fee = 0.0 if subtotal >= 999 else 60.0
-    total = round(subtotal - discount + shipping_fee, 2)
+    out_items, subtotal_p = _validate_and_price_items_paise(prods, data.items)
+
+    email_for_coupon = (data.shipping_address.email or (user or {}).get("email") or "").lower()
+    coupon_doc = None
+    discount_p = 0
+    if data.coupon_code:
+        product_slugs = [it["product_slug"] for it in out_items]
+        coupon_doc = await _validate_coupon(data.coupon_code, subtotal_p,
+                                             email=email_for_coupon, product_slugs=product_slugs)
+        discount_p = _coupon_discount_paise(coupon_doc, subtotal_p)
+
+    shipping_p = 0 if (subtotal_p - discount_p) >= 99900 else 6000
+    total_p = subtotal_p - discount_p + shipping_p
 
     order_no = _make_order_number()
     order_doc = {
@@ -509,12 +623,12 @@ async def checkout(data: CheckoutInput, request: Request, user: Optional[dict] =
         "guest_email": data.shipping_address.email if not user else None,
         "items": out_items,
         "shipping_address": data.shipping_address.model_dump(),
-        "subtotal": subtotal,
-        "shipping_fee": shipping_fee,
-        "discount": discount,
+        "subtotal": from_paise(subtotal_p),
+        "shipping_fee": from_paise(shipping_p),
+        "discount": from_paise(discount_p),
         "tax": 0.0,
-        "total": total,
-        "coupon_code": data.coupon_code.upper() if data.coupon_code else None,
+        "total": from_paise(total_p),
+        "coupon_code": coupon_doc["code"] if coupon_doc else None,
         "payment_method": "cod_dev",
         "payment_status": "payment_pending",
         "status": "created",
@@ -525,7 +639,10 @@ async def checkout(data: CheckoutInput, request: Request, user: Optional[dict] =
         "created_at": _now_iso(),
         "updated_at": _now_iso(),
     }
-    # Decrement stock atomically per variant, remembering successful decrements so we can roll back on any failure.
+    if data.idempotency_key:
+        order_doc["idempotency_key"] = data.idempotency_key
+
+    # Decrement stock atomically per variant with rollback on any failure.
     decremented: List[Dict[str, Any]] = []
     try:
         for it in out_items:
@@ -541,11 +658,27 @@ async def checkout(data: CheckoutInput, request: Request, user: Optional[dict] =
                 raise HTTPException(409, f"Stock changed for {it['product_name']}. Please refresh cart.")
             decremented.append({"pid": pid, "vid": it["variant_id"], "qty": it["quantity"]})
 
-        res = await db.orders.insert_one(order_doc)
+        try:
+            res = await db.orders.insert_one(order_doc)
+        except Exception as e:
+            # Duplicate idempotency key → concurrent identical request; return existing.
+            if data.idempotency_key:
+                prior = await db.orders.find_one({"idempotency_key": data.idempotency_key})
+                if prior:
+                    # roll back this attempt's stock decrement, prior already deducted
+                    for d in decremented:
+                        await db.products.update_one(
+                            {"_id": d["pid"], "variants.id": d["vid"]},
+                            {"$inc": {"variants.$.stock": d["qty"]}},
+                        )
+                    return _clean(prior)
+            raise
+
+        if coupon_doc:
+            await db.coupons.update_one({"_id": coupon_doc["_id"]}, {"$inc": {"usage_count": 1}})
         order_doc["_id"] = str(res.inserted_id)
         return order_doc
     except Exception:
-        # Restore stock for any successful decrements so we don't orphan inventory
         for d in decremented:
             try:
                 await db.products.update_one(
@@ -557,23 +690,32 @@ async def checkout(data: CheckoutInput, request: Request, user: Optional[dict] =
         raise
 
 
-@api.get("/orders/{order_number}")
-async def get_order(order_number: str, email: Optional[str] = None, user: Optional[dict] = Depends(get_current_user_optional)):
-    """Order lookup with basic object-level access control.
+@api.post("/coupons/validate")
+async def coupon_validate(payload: Dict[str, Any] = Body(...)):
+    """Public coupon validation for the cart page — returns discount preview only."""
+    code = (payload.get("code") or "").strip()
+    subtotal = float(payload.get("subtotal") or 0)
+    if not code:
+        raise HTTPException(400, "Coupon code required")
+    subtotal_p = to_paise(subtotal)
+    coupon = await _validate_coupon(code, subtotal_p)
+    disc = _coupon_discount_paise(coupon, subtotal_p)
+    return {"code": coupon["code"], "discount": from_paise(disc), "kind": coupon["kind"], "value": coupon["value"]}
 
-    - Authenticated owner (matching user_id) OR admin: always allowed.
-    - Anyone else: must supply the correct order email as `?email=...`.
-    Returns 404 for any mismatch to avoid enumeration.
-    """
+
+@api.get("/orders/{order_number}")
+async def get_order(order_number: str, email: Optional[str] = None,
+                    user: Optional[dict] = Depends(get_current_user_optional)):
+    """Order lookup with object-level access control + privacy-trimmed public view."""
     doc = await db.orders.find_one({"order_number": order_number})
     if not doc:
         raise HTTPException(404, "Order not found")
     if user and (user.get("role") == "admin" or str(doc.get("user_id") or "") == user["_id"]):
-        return _clean(doc)
+        return _clean(doc)  # authenticated owner / admin: full view
     order_email = (doc.get("guest_email") or (doc.get("shipping_address") or {}).get("email") or "").lower()
     if not email or email.lower() != order_email:
         raise HTTPException(404, "Order not found")
-    return _clean(doc)
+    return _public_order_view(doc)
 
 
 @api.get("/my/orders")
@@ -615,6 +757,41 @@ async def root():
     return {"service": "Honique Farms API", "ok": True}
 
 
+# =====================================================================
+# SEO — sitemap.xml (public)
+# =====================================================================
+@api.get("/sitemap.xml", response_class=PlainTextResponse)
+async def sitemap():
+    base = (os.environ.get("FRONTEND_URL") or "").rstrip("/")
+    urls = ["/", "/shop", "/learn", "/trace", "/our-story", "/sustainability", "/contact", "/faq"]
+    for slug in LEARN_CATEGORIES:
+        urls.append(f"/learn/{slug['slug']}")
+    urls.append("/learn/flora")
+    urls.append("/learn/bees")
+    urls.append("/learn/myths")
+    products = await db.products.find({"status": "active"}, {"slug": 1, "updated_at": 1}).to_list(500)
+    for p in products:
+        urls.append(f"/honey/{p['slug']}")
+    articles = await db.articles.find({"status": "published"}, {"slug": 1, "category_slug": 1, "updated_at": 1}).to_list(500)
+    for a in articles:
+        urls.append(f"/learn/{a['category_slug']}/{a['slug']}")
+    flora = await db.flora.find({"status": "published"}, {"slug": 1}).to_list(500)
+    for f in flora:
+        urls.append(f"/learn/flora/{f['slug']}")
+    bees = await db.bee_species.find({"status": "published"}, {"slug": 1}).to_list(500)
+    for b in bees:
+        urls.append(f"/learn/bees/{b['slug']}")
+    batches = await db.batches.find({"is_public": True, "status": {"$ne": "archived"}}, {"batch_code": 1}).to_list(500)
+    for bt in batches:
+        urls.append(f"/trace/{bt['batch_code']}")
+    xml_parts = ['<?xml version="1.0" encoding="UTF-8"?>',
+                 '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">']
+    for u in urls:
+        xml_parts.append(f"  <url><loc>{base}{u}</loc></url>")
+    xml_parts.append("</urlset>")
+    return PlainTextResponse("\n".join(xml_parts), media_type="application/xml")
+
+
 # ---------- register routers ----------
 api.include_router(admin_router)
 app.include_router(api)
@@ -623,8 +800,9 @@ app.include_router(api)
 @app.on_event("startup")
 async def on_startup():
     await create_indexes(db)
-    await seed_admin(db)
-    await seed_content(db)
+    if os.environ.get("SKIP_SEED") != "1":
+        await seed_admin(db)
+        await seed_content(db)
     logger.info("Honique Farms API startup complete")
 
 

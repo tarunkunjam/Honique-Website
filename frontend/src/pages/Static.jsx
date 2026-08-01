@@ -1,10 +1,14 @@
 import { Link } from "react-router-dom";
+import { usePageMeta } from "@/hooks/usePageMeta";
 
 const FOREST = "https://images.unsplash.com/photo-1777377372424-279010baea36?crop=entropy&cs=srgb&fm=jpg&w=1400&q=85";
 const APIARY = "https://images.unsplash.com/photo-1783089421912-325977d28a9f?crop=entropy&cs=srgb&fm=jpg&w=1400&q=85";
-const BEE = "https://images.pexels.com/photos/29562511/pexels-photo-29562511.jpeg?auto=compress&cs=tinysrgb&w=1400";
 
 export function OurStory() {
+    usePageMeta({
+        title: "Our Story",
+        description: "Honique Farms — a patient practice grounded in apiculture, organic farming and sustainability.",
+    });
     return (
         <div>
             <section className="border-b border-brand-border">
@@ -27,6 +31,10 @@ export function OurStory() {
 }
 
 export function Sustainability() {
+    usePageMeta({
+        title: "Sustainability",
+        description: "Colony-first beekeeping and responsible harvesting — how Honique Farms approaches sustainability.",
+    });
     return (
         <div>
             <section className="bg-brand-moss text-brand-bone py-16 md:py-24 relative overflow-hidden">
@@ -92,6 +100,7 @@ export function Sustainability() {
 }
 
 export function Contact() {
+    usePageMeta({ title: "Contact", description: "Contact Honique Farms about our honey, wholesale, or our work." });
     return (
         <div className="container-hf py-14 max-w-3xl">
             <div className="eyebrow">Contact</div>
@@ -131,6 +140,7 @@ function Input({ name, label, type = "text" }) {
 }
 
 export function FAQ() {
+    usePageMeta({ title: "FAQ", description: "Answers to common questions about Honique Farms honey, crystallization, batches and traceability." });
     return (
         <div className="container-hf py-14 max-w-3xl">
             <div className="eyebrow">FAQ</div>
@@ -149,17 +159,27 @@ export function FAQ() {
     );
 }
 
+/**
+ * Placeholder legal pages. Kept noindex until real policies are supplied.
+ * The DRAFT banner makes it obvious to reviewers that these are unfinished.
+ */
 export function StaticPage({ title, body }) {
+    usePageMeta({ title, noindex: true, description: "Draft placeholder policy — content pending." });
     return (
         <div className="container-hf py-14 max-w-3xl">
-            <div className="eyebrow">Policy</div>
-            <h1 className="mt-2 font-display text-4xl text-brand-bark">{title}</h1>
+            <div className="rounded-md border border-brand-amber/60 bg-brand-amber/10 px-4 py-3 text-sm text-brand-bark">
+                <span className="eyebrow text-brand-amber-dark">Draft</span>
+                <span className="ml-3">This is a placeholder policy. Verified Honique Farms policy will replace this before launch.</span>
+            </div>
+            <div className="eyebrow mt-8">Policy</div>
+            <h1 data-testid="static-title" className="mt-2 font-display text-4xl text-brand-bark">{title}</h1>
             <div className="mt-6 prose-hf whitespace-pre-wrap">{body || "[Placeholder — content to be edited via Admin]"}</div>
         </div>
     );
 }
 
 export function NotFound() {
+    usePageMeta({ title: "Not found", noindex: true });
     return (
         <div className="container-hf py-24 text-center">
             <div className="eyebrow">404</div>
