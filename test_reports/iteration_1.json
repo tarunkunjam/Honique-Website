@@ -1,0 +1,40 @@
+{
+  "summary": "Backend: 18/23 tests passed. All public catalog, learn, trace, search, guest cart/checkout, and rate limiting flows work. Two backend defects blocking admin: (1) CRITICAL — LoginInput/RegisterInput use Pydantic EmailStr which rejects `admin@honique.local` as a reserved TLD (422), so the seeded admin CANNOT login from any client (backend test, curl, or frontend). This cascaded into 4 admin test errors (admin_login, admin_dashboard_ok, admin_products_crud, admin_update_order_status). (2) Login lockout after 5 fails did NOT trigger (identifier uses `get_remote_address` which behind the ingress may vary per request, so per-(ip,email) key never accumulates). Frontend: Home/Shop/ProductDetail/Cart/Checkout/CheckoutSuccess/Trace/Learn/Login all render and full guest-checkout E2E flow was completed successfully (order HF26080195F5BA created, payment_status=payment_pending). Admin dashboard not tested end-to-end due to the login blocker.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "/api/auth/login (and /api/auth/register)", "issue": "Pydantic EmailStr rejects `admin@honique.local` (`.local` is reserved TLD in email-validator). Admin seeded with this email cannot authenticate — every login attempt returns 422. Fix: either (a) change LoginInput.email/RegisterInput.email to plain `str` with a lightweight regex, or (b) change ADMIN_EMAIL in backend/.env, /app/memory/test_credentials.md, and re-seed to use a real TLD like `admin@honique.com`.", "priority": "CRITICAL"},
+      {"endpoint": "/api/auth/login", "issue": "Brute-force lockout not triggered after 5+ failed attempts in preview env. Root cause: identifier is `f\"{get_remote_address(request)}:{email}\"` and behind Kubernetes ingress the observed remote address may not remain constant per attempt, so counts never reach 5 on the same key. Recommend keying lockout on email only (or (email, ip) with X-Forwarded-For handling), and/or reading `request.headers.get('x-forwarded-for')` for a stable client identifier.", "priority": "HIGH"}
+    ],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [
+      {"flow": "Admin login/dashboard", "issue": "Cannot be verified end-to-end because the admin auth endpoint returns 422 (see backend critical #1). Blocking.", "affected_selectors": ["/admin"]}
+    ],
+    "design_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/backend_test.py", "/app/test_reports/pytest/pytest_results.xml"],
+  "action_items": [
+    "Fix admin auth blocker: either relax LoginInput/RegisterInput email validation to plain string+regex OR change ADMIN_EMAIL to a real TLD (e.g. admin@honique.com) in backend/.env AND update /app/memory/test_credentials.md AND ensure seed_admin idempotently updates the existing admin doc (create with new email, delete stale doc if needed).",
+    "Fix login lockout: use email-only key or forwarded-for aware identifier so 5-attempt lockout actually engages behind ingress.",
+    "After fixes, re-run /app/backend/tests/backend_test.py — the 4 admin ERRORs and test_login_invalid_and_lockout should pass."
+  ],
+  "critical_code_review_comments": [
+    "server.py mixes public + auth + catalog + learn + trace + checkout in one 600-line file; consider splitting per feature (routes_catalog.py, routes_learn.py, routes_orders.py) as it grows.",
+    "auth.py imports `from server import db` inside function to avoid circular imports — works but a shared `deps.py` for the db handle would be cleaner.",
+    "GET /api/orders/{order_number} exposes full order (including guest_email, addresses) with no auth or verification token — anyone with an order number can view it. For a track-order flow, consider requiring email+order_number pair.",
+    "checkout: stock decrement happens BEFORE `insert_one(order_doc)` — if insert fails the stock stays decremented. Wrap in a transaction or restore stock on failure.",
+    "_apply_coupon does not check coupon expiry / usage count / start_date; only is_active and min_order — thin implementation.",
+    "admin_router uses `dependencies=[Depends(require_admin)]` — good; endpoints don't leak DB errors nicely (bare exception → 400).",
+    "CORS `allow_origins` intentionally does not include `*` since credentials=True (correct), but only FRONTEND_URL + localhost:3000; preview URL matches FRONTEND_URL so this is fine."
+  ],
+  "updated_files": ["/app/backend/tests/backend_test.py"],
+  "success_rate": {"backend": "78% (18/23 passed; 4 errors + 1 fail all stem from 2 issues)", "frontend": "100% for public/guest flows tested; admin not testable"},
+  "test_credentials": "admin@honique.local / Honique@Admin2026 — CURRENTLY UNUSABLE due to EmailStr validation",
+  "seed_data_creation": "None; seeded content came from backend startup. Test created transient customers with `test_*@example.com` and one guest order HF26080195F5BA (stock -1 on wild-forest-honey 250g).",
+  "retest_needed": true,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "After the admin email/lockout fixes, re-run `pytest /app/backend/tests/backend_test.py -v` to confirm all 23 tests pass, then complete Playwright admin login flow: navigate to /login, enter admin creds, verify redirect to /admin and admin-dashboard metrics render.",
+  "rca of the issue": "Pydantic v2's EmailStr delegates to `email-validator` which blocks `.local`, `.localhost`, `.example`, `.invalid`, `.test` as special-use TLDs per RFC 6761. The admin was seeded but the login endpoint validates the request body before touching the DB, so the credential is rejected pre-authentication. Reproduction: `curl -X POST $BASE/api/auth/login -H 'Content-Type: application/json' -d '{\"email\":\"admin@honique.local\",\"password\":\"Honique@Admin2026\"}'` → 422. Mitigation options listed in action_items."
+}

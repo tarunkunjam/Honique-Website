@@ -1,0 +1,126 @@
+{
+  "project_name": "Honique Farms",
+  "app_type": "hybrid_fullstack",
+  "positioning": "Premium honey e-commerce + educational + traceability platform",
+  "theme": "Light theme preferred (earthy, warm, organic) to reflect nature, with high-contrast dark forest sections for drama.",
+  "brand_identity": {
+    "emotional_tone": "Premium, natural, authentic, scientific, transparent, trustworthy",
+    "archetype": "Organic & Earthy",
+    "avoid": [
+      "Generic yellow gradients",
+      "Excessive animation",
+      "Clutter",
+      "Popups",
+      "Generic grocery-store appearance",
+      "Fake urgency"
+    ]
+  },
+  "typography": {
+    "strategy": "Old Money Tech - Classic Serif Headings + Clean Sans Body",
+    "fonts": {
+      "heading": "Cormorant Garamond",
+      "body": "Outfit",
+      "mono": "JetBrains Mono"
+    },
+    "hierarchy": {
+      "h1": "text-4xl sm:text-5xl lg:text-6xl tracking-tight leading-none",
+      "h2": "text-2xl sm:text-3xl lg:text-4xl tracking-tight leading-tight",
+      "h3": "text-xl sm:text-2xl leading-snug",
+      "body": "text-base leading-relaxed",
+      "labels": "text-xs tracking-[0.2em] uppercase font-semibold"
+    }
+  },
+  "colors": {
+    "archetype": "Organic & Earthy",
+    "palette": {
+      "background_primary": "#F9F6F0",
+      "background_secondary": "#EAE3D9",
+      "text_primary": "#2C2A29",
+      "text_secondary": "#595451",
+      "accent_amber": "#D97736",
+      "accent_moss": "#2C4C3B",
+      "border": "#D1C9BE"
+    },
+    "rules": [
+      "No full-screen gradients. Use solid colors with texture.",
+      "Never use pure black (#000000) or pure white (#FFFFFF). Use off-white and dark bark.",
+      "Limit Accent Amber to CTAs (buy buttons). Use Accent Moss for scientific/traceability trust markers."
+    ]
+  },
+  "visual_enhancers": {
+    "surfaces": "Flat solid surfaces with crisp edges. Avoid glassmorphism to retain agricultural/raw authenticity.",
+    "borders_and_shadows": "Minimal drop shadows. Define cards with 1px border (#D1C9BE). On hover, use subtle ambient shadow and -translate-y-1.",
+    "textures": "Subtle grain/noise overlay on hero sections or image overlays to feel tactile."
+  },
+  "grids_and_layouts": {
+    "spacing": "Generous. Use p-8, p-12, p-16 for breathing room.",
+    "marketing_pages": "Mode A: Asymmetrical bento grids. Overlapping imagery.",
+    "admin_dashboard": "Mode B: High Density Grid. Functional, strict hierarchy.",
+    "alignment": "Left-align dense text and forms. Center-align hero elements sparingly."
+  },
+  "component_guidelines": {
+    "buttons": "Slightly rounded (rounded-sm or rounded-md). Solid background. Darken hue on hover.",
+    "product_cards": "Minimal UI. Image takes 70% of space, text at bottom left-aligned. No visible border until hover.",
+    "article_cards": "Bento style for Learn hub. Image-heavy with text overlays using bg-black/40 scrim (ensure contrast).",
+    "tabs": "Customize Shadcn tabs to look organic, like minimal underlines.",
+    "admin_tables": "Shadcn tables. Dense, zebra-striped with subtle secondary background, clear borders."
+  },
+  "motion_and_interactions": {
+    "general": "Minimalist and elegant. Gentle fade-ins and subtle image scaling (3%).",
+    "accessibility": "Must respect prefers-reduced-motion.",
+    "hover_states": "Interactive elements must show clear color shift and translate-y-0.5."
+  },
+  "testing_guidelines": {
+    "attributes": "All interactive and key informational elements MUST include a data-testid attribute in kebab-case format based on role (e.g., data-testid='add-to-cart-button', data-testid='batch-trace-input')."
+  },
+  "image_urls": {
+    "products": [
+      {
+        "url": "https://images.unsplash.com/photo-1645696675546-9c967235ad7b?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NTY2NzZ8MHwxfHNlYXJjaHwyfHxwcmVtaXVtJTIwaG9uZXklMjBqYXIlMjBvbiUyMHdvb2R8ZW58MHx8fHwxNzg1NTk0MzcyfDA&ixlib=rb-4.1.0&q=85",
+        "description": "Jar of honey and a flower on a table (Product context)",
+        "category": "shop_catalog"
+      },
+      {
+        "url": "https://images.unsplash.com/photo-1573697610008-4c72b4e9508f?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NTY2NzZ8MHwxfHNlYXJjaHwxfHxwcmVtaXVtJTIwaG9uZXklMjBqYXIlMjBvbiUyMHdvb2R8ZW58MHx8fHwxNzg1NTk0MzcyfDA&ixlib=rb-4.1.0&q=85",
+        "description": "Honey dipper on honeycomb",
+        "category": "hero_texture"
+      }
+    ],
+    "apiary_and_forest": [
+      {
+        "url": "https://images.unsplash.com/photo-1783089421912-325977d28a9f?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA1MDV8MHwxfHNlYXJjaHw0fHxiZWVrZWVwZXIlMjBpbiUyMGZvcmVzdCUyMGFwaWFyeXxlbnwwfHx8fDE3ODU1OTQzNzJ8MA&ixlib=rb-4.1.0&q=85",
+        "description": "Colorful beehives nestled among tall trees",
+        "category": "sustainability_page"
+      },
+      {
+        "url": "https://images.unsplash.com/photo-1777377372424-279010baea36?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA1MDV8MHwxfHNlYXJjaHwzfHxiZWVrZWVwZXIlMjBpbiUyMGZvcmVzdCUyMGFwaWFyeXxlbnwwfHx8fDE3ODU1OTQzNzJ8MA&ixlib=rb-4.1.0&q=85",
+        "description": "Beehives hanging from tree branch",
+        "category": "field_journal_article"
+      }
+    ],
+    "bees_and_flora": [
+      {
+        "url": "https://images.pexels.com/photos/31853362/pexels-photo-31853362.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
+        "description": "Macro shot of honey bee collecting nectar from white flowers",
+        "category": "learn_hub_hero"
+      },
+      {
+        "url": "https://images.pexels.com/photos/29562511/pexels-photo-29562511.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
+        "description": "Macro shot of honey bee on vibrant yellow flowers",
+        "category": "flora_encyclopedia"
+      }
+    ]
+  },
+  "universal_guidelines_for_main_agent": [
+    "Use Lucide-react for standard icons.",
+    "Do NOT use HTML <select> or <input type='date'>. Use Shadcn components heavily customized to match the brand.",
+    "Do not apply universal transition 'all'. Apply specific transitions (transform, opacity).",
+    "Never center text globally. Do not center app containers.",
+    "Ensure hover states explicitly set text colors (e.g. hover:text-white).",
+    "For toasts, use the Sonner component.",
+    "Do not use transparent backgrounds under headers. Use solid #F9F6F0 or slightly translucent with blur.",
+    "Generate .js and .jsx files, not .tsx.",
+    "Do NOT use AI assistant emojis.",
+    "Use standard semantic HTML sections combined with Tailwind CSS."
+  ]
+}
